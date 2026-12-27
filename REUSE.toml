@@ -57,6 +57,7 @@ path = [
     "web/icons/**",
     "web/splash/**",
     "snap/gui/*.png",
+    "linux/packaging/*.png",
     "windows/runner/resources/app_icon.ico",
 ]
 precedence = "aggregate"

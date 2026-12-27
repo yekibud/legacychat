@@ -128,7 +128,8 @@ Download from [Releases](https://github.com/ljlongwing/legacychat/releases):
   your account and chats are stored in your Windows profile, not next to the program,
   so the zip is not a portable app for carrying your account around.
 - **Android:** `LegacyChat-android-arm64.apk` (64-bit ARM phones).
-- **Linux:** `LegacyChat-linux-x64.tar.gz`. Unpack and run `legacychat`. Needs GTK 3,
+- **Linux:** `LegacyChat-linux-x64.tar.gz`. Unpack and run `legacychat`, or run
+  `./add-to-menu.sh` once to add it to your applications menu. Needs GTK 3,
   libsecret and WebKitGTK 4.1, which most desktop distributions already have.
 
 - **Web:** no install at all: open **https://ljlongwing.github.io/legacychat/** and
