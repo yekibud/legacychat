@@ -14,6 +14,9 @@ import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat/image_edit_geometry.dart';
 import 'package:fluffychat/pages/chat/trust_user_key_dialog.dart';
+import 'package:fluffychat/utils/attachment_compression/compress_attachment.dart';
+import 'package:fluffychat/utils/attachment_compression/desktop_video.dart';
+import 'package:fluffychat/utils/attachment_compression/shrink_animated_gif.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_file_extension.dart';
 import 'package:fluffychat/utils/other_party_can_receive.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
@@ -53,6 +56,24 @@ class SendFileDialog extends StatefulWidget {
 class SendFileDialogState extends State<SendFileDialog> {
   bool compress = true;
   bool spoiler = false;
+
+  /// On desktops this depends on an installed ffmpeg.
+  bool canCompressVideos = PlatformInfos.isMobile;
+
+  @override
+  void initState() {
+    super.initState();
+    final hasVideo = _files.any(
+      (file) => (file.mimeType ?? lookupMimeType(file.name) ?? '').startsWith(
+        'video',
+      ),
+    );
+    if (!hasVideo) return;
+    DesktopVideo.isAvailable.then((isAvailable) {
+      if (!mounted || !isAvailable) return;
+      setState(() => canCompressVideos = true);
+    });
+  }
 
   /// Images smaller than 20kb don't need compression.
   static const int minSizeToCompress = 20 * 1000;
@@ -118,19 +139,19 @@ class SendFileDialogState extends State<SendFileDialog> {
 
       for (var i = 0; i < _files.length; i++) {
         final xfile = _files[i];
-        final MatrixFile file;
+        MatrixFile file;
         MatrixImageFile? thumbnail;
         final mimeType = xfile.mimeType ?? lookupMimeType(xfile.path);
 
         // Generate video thumbnail
-        if (PlatformInfos.isMobile &&
+        if (canCompressVideos &&
             mimeType != null &&
             mimeType.startsWith('video')) {
           thumbnail = await xfile.getVideoThumbnail();
         }
 
         // If file is a video, shrink it!
-        if (PlatformInfos.isMobile &&
+        if (canCompressVideos &&
             mimeType != null &&
             mimeType.startsWith('video')) {
           final lengthResult = await Result.capture(xfile.length());
@@ -155,6 +176,25 @@ class SendFileDialogState extends State<SendFileDialog> {
           ).detectFileType;
         }
 
+        if (compress) {
+          final isSlow = file.size > maxAnimatedGifSize && isGif(file.bytes);
+          if (isSlow) {
+            scaffoldMessenger.clearSnackBars();
+            scaffoldMessenger.showLoadingSnackBar('Compressing GIF…');
+          }
+          final compressed = await compressAttachment(file, widget.room.client);
+          file = compressed.file;
+          thumbnail ??= compressed.thumbnail;
+          if (isSlow) {
+            scaffoldMessenger.clearSnackBars();
+            if (!ForegroundServices.platformSupported) {
+              scaffoldMessenger.showLoadingSnackBar(
+                l10n.sendingFilesDoNotExit(widget.files.length),
+              );
+            }
+          }
+        }
+
         if (file.bytes.length > maxUploadSize) {
           throw FileTooBigMatrixException(file.bytes.length, maxUploadSize);
         }
@@ -177,7 +217,6 @@ class SendFileDialogState extends State<SendFileDialog> {
             file,
             thumbnail: thumbnail,
             inReplyTo: widget.inReplyTo,
-            shrinkImageMaxDimension: compress ? 1600 : null,
             extraContent: extraContent,
             threadRootEventId: widget.threadRootEventId,
             threadLastEventId: widget.threadLastEventId,
@@ -197,7 +236,6 @@ class SendFileDialogState extends State<SendFileDialog> {
             file,
             thumbnail: thumbnail,
             inReplyTo: widget.inReplyTo,
-            shrinkImageMaxDimension: compress ? 1600 : null,
             extraContent: extraContent,
             threadRootEventId: widget.threadRootEventId,
             threadLastEventId: widget.threadLastEventId,
@@ -261,8 +299,7 @@ class SendFileDialogState extends State<SendFileDialog> {
       sendStr = L10n.of(context).sendVideo;
     }
 
-    final compressionSupported =
-        uniqueFileType != 'video' || PlatformInfos.isMobile;
+    final compressionSupported = uniqueFileType != 'video' || canCompressVideos;
 
     return FutureBuilder<String>(
       future: _calcCombinedFileSize(),
@@ -444,7 +481,9 @@ class SendFileDialogState extends State<SendFileDialog> {
                           ),
                         if (!compressionSupported)
                           Text(
-                            L10n.of(context).notSupportedOnThisDevice,
+                            PlatformInfos.isLinux || PlatformInfos.isWindows
+                                ? 'Needs ffmpeg to be installed'
+                                : L10n.of(context).notSupportedOnThisDevice,
                             style: theme.textTheme.labelSmall,
                           ),
                       ],
