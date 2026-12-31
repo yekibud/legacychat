@@ -15,6 +15,7 @@ import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat/image_edit_geometry.dart';
 import 'package:fluffychat/pages/chat/trust_user_key_dialog.dart';
 import 'package:fluffychat/utils/attachment_compression/compress_attachment.dart';
+import 'package:fluffychat/utils/attachment_compression/shrink_animated_gif.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_file_extension.dart';
 import 'package:fluffychat/utils/other_party_can_receive.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
@@ -157,7 +158,22 @@ class SendFileDialogState extends State<SendFileDialog> {
         }
 
         if (compress) {
-          file = await compressAttachment(file, widget.room.client);
+          final isSlow = file.size > maxAnimatedGifSize && isGif(file.bytes);
+          if (isSlow) {
+            scaffoldMessenger.clearSnackBars();
+            scaffoldMessenger.showLoadingSnackBar('Compressing GIF…');
+          }
+          final compressed = await compressAttachment(file, widget.room.client);
+          file = compressed.file;
+          thumbnail ??= compressed.thumbnail;
+          if (isSlow) {
+            scaffoldMessenger.clearSnackBars();
+            if (!ForegroundServices.platformSupported) {
+              scaffoldMessenger.showLoadingSnackBar(
+                l10n.sendingFilesDoNotExit(widget.files.length),
+              );
+            }
+          }
         }
 
         if (file.bytes.length > maxUploadSize) {

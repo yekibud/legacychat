@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:blurhash_dart/blurhash_dart.dart';
+import 'package:fluffychat/utils/attachment_compression/shrink_animated_gif.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:matrix/matrix.dart';
@@ -13,19 +14,25 @@ import 'package:matrix/matrix.dart';
 const int _maxDimension = 1600;
 const int _jpegQuality = 75;
 
-/// Makes photos smaller. Other files are returned as they are; videos are
-/// compressed while they are read, see resize_video.dart.
-///
-/// [Room.sendFileEvent] must not be asked to shrink the result again.
-Future<MatrixFile> compressAttachment(MatrixFile file, Client client) async {
-  if (file is! MatrixImageFile) return file;
+/// A file that is ready for [Room.sendFileEvent], which must not be asked to
+/// shrink it again. Without a [thumbnail] the SDK makes one.
+typedef CompressedAttachment = ({MatrixFile file, MatrixImageFile? thumbnail});
+
+/// Makes photos and GIFs smaller. Other files are returned as they are; videos
+/// are compressed while they are read, see resize_video.dart.
+Future<CompressedAttachment> compressAttachment(
+  MatrixFile file,
+  Client client,
+) async {
+  if (file is! MatrixImageFile) return (file: file, thumbnail: null);
   try {
-    // Shrinking an animation would leave a single frame, or a larger file.
-    if (file.mimeType == 'image/gif') return file;
-    return await _compressPhoto(file, client);
+    if (isAnimatedGif(file.bytes)) {
+      return await compute(_compressGif, (bytes: file.bytes, name: file.name));
+    }
+    return (file: await _compressPhoto(file, client), thumbnail: null);
   } catch (e, s) {
     Logs().w('Unable to compress image, sending the original', e, s);
-    return file;
+    return (file: file, thumbnail: null);
   }
 }
 
@@ -84,6 +91,34 @@ MatrixImageFileResizedResponse? _resizePhoto(
     originalHeight: original.height,
     mimeType: 'image/jpeg',
     blurhash: _blurhash(resized),
+  );
+}
+
+CompressedAttachment _compressGif(({Uint8List bytes, String name}) gif) {
+  final decoder = img.GifDecoder();
+  final info = decoder.startDecode(gif.bytes)!;
+  final firstFrame = decoder.decodeFrame(0)!.convert(numChannels: 3);
+  final shrunk = shrinkAnimatedGif(gif.bytes, maxDimension: _maxDimension);
+  final still = _fit(firstFrame, Client.defaultThumbnailSize);
+  final blurhash = _blurhash(still);
+  return (
+    file: MatrixImageFile(
+      bytes: shrunk?.bytes ?? gif.bytes,
+      name: gif.name,
+      mimeType: 'image/gif',
+      width: shrunk?.width ?? info.width,
+      height: shrunk?.height ?? info.height,
+      blurhash: blurhash,
+    ),
+    // The SDK would upload the whole GIF a second time as its thumbnail.
+    thumbnail: MatrixImageFile(
+      bytes: img.encodeJpg(still, quality: _jpegQuality),
+      name: 'thumbnail.jpg',
+      mimeType: 'image/jpeg',
+      width: still.width,
+      height: still.height,
+      blurhash: blurhash,
+    ),
   );
 }
 
