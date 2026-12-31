@@ -14,6 +14,7 @@ import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat/image_edit_geometry.dart';
 import 'package:fluffychat/pages/chat/trust_user_key_dialog.dart';
+import 'package:fluffychat/utils/attachment_compression/compress_attachment.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_file_extension.dart';
 import 'package:fluffychat/utils/other_party_can_receive.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
@@ -118,7 +119,7 @@ class SendFileDialogState extends State<SendFileDialog> {
 
       for (var i = 0; i < _files.length; i++) {
         final xfile = _files[i];
-        final MatrixFile file;
+        MatrixFile file;
         MatrixImageFile? thumbnail;
         final mimeType = xfile.mimeType ?? lookupMimeType(xfile.path);
 
@@ -155,6 +156,10 @@ class SendFileDialogState extends State<SendFileDialog> {
           ).detectFileType;
         }
 
+        if (compress) {
+          file = await compressAttachment(file, widget.room.client);
+        }
+
         if (file.bytes.length > maxUploadSize) {
           throw FileTooBigMatrixException(file.bytes.length, maxUploadSize);
         }
@@ -177,7 +182,6 @@ class SendFileDialogState extends State<SendFileDialog> {
             file,
             thumbnail: thumbnail,
             inReplyTo: widget.inReplyTo,
-            shrinkImageMaxDimension: compress ? 1600 : null,
             extraContent: extraContent,
             threadRootEventId: widget.threadRootEventId,
             threadLastEventId: widget.threadLastEventId,
@@ -197,7 +201,6 @@ class SendFileDialogState extends State<SendFileDialog> {
             file,
             thumbnail: thumbnail,
             inReplyTo: widget.inReplyTo,
-            shrinkImageMaxDimension: compress ? 1600 : null,
             extraContent: extraContent,
             threadRootEventId: widget.threadRootEventId,
             threadLastEventId: widget.threadLastEventId,
