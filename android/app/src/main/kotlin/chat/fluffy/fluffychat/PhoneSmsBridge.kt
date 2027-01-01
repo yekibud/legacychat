@@ -432,19 +432,22 @@ class PhoneSmsService : Service() {
         }
     } catch (_: Exception) { null }
 
-    /** Names for the numbers in recent texts, from the phone's contacts. */
+    /** Names for the phone numbers and email addresses in the phone's contacts. */
     private fun sendContacts() {
         try {
             val names = JSONObject()
-            contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
-                null, null, null,
-            )?.use { cur ->
-                while (cur.moveToNext()) {
-                    val n = cur.getString(0) ?: continue
-                    val name = cur.getString(1) ?: continue
-                    names.put(n, name)
+            for ((uri, column) in listOf(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI to ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI to ContactsContract.CommonDataKinds.Email.ADDRESS,
+            )) {
+                contentResolver.query(
+                    uri, arrayOf(column, ContactsContract.Contacts.DISPLAY_NAME), null, null, null,
+                )?.use { cur ->
+                    while (cur.moveToNext()) {
+                        val address = cur.getString(0) ?: continue
+                        val name = cur.getString(1) ?: continue
+                        names.put(address, name)
+                    }
                 }
             }
             if (names.length() > 0) api("POST", "contacts", JSONObject().put("names", names))
