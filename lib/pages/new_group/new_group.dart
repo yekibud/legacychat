@@ -7,9 +7,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/connect_networks/bridge_api.dart';
 import 'package:fluffychat/pages/new_group/new_group_view.dart';
+import 'package:fluffychat/pages/new_group/pickable_person.dart';
 import 'package:fluffychat/pages/new_private_chat/network_search.dart';
 import 'package:fluffychat/utils/bridge_chat_actions.dart';
 import 'package:fluffychat/utils/chat_continuity.dart';
@@ -134,14 +136,48 @@ class NewGroupController extends State<NewGroup> {
   bool isContactSelected(NetworkHit contact) =>
       selectedContacts.any(contact.isSamePerson);
 
-  bool canPickContact(NetworkHit contact) =>
-      selectedUsers.isEmpty &&
-      (groupNetwork == null || groupNetwork == contact.network);
+  /// People to list: once someone is picked, only those on their network.
+  List<PickablePerson> get shownPeople {
+    final client = Matrix.of(context).client;
+    return PickablePerson.group(
+      foundContacts,
+      foundUsers.where((u) => client.getDirectChatFromUserId(u.userId) != null),
+    ).where((person) {
+      return groupNetwork == null ||
+          person.contacts.any((c) => c.network == groupNetwork);
+    }).toList();
+  }
 
-  /// Contacts to list: once someone is picked, only their network's.
-  Iterable<NetworkHit> get shownContacts => foundContacts.where(
-    (c) => groupNetwork == null || groupNetwork == c.network,
-  );
+  /// The address of [person] that is picked, if any.
+  Object? pickedOption(PickablePerson person) =>
+      person.contacts.where(isContactSelected).firstOrNull ??
+      person.matrixUsers.where(selectedUsers.contains).firstOrNull;
+
+  /// Whether [option] fits with everyone else picked; [person]'s own pick
+  /// doesn't count, as [option] would replace it.
+  bool canPickOption(PickablePerson person, Object option) {
+    final otherUsers = selectedUsers.where(
+      (u) => !person.matrixUsers.contains(u),
+    );
+    final otherContacts = selectedContacts.where(
+      (c) => !person.contacts.any(c.isSamePerson),
+    );
+    return option is NetworkHit
+        ? otherUsers.isEmpty &&
+              otherContacts.every((c) => c.network == option.network)
+        : otherContacts.isEmpty &&
+              otherUsers.length < AppSettings.roomCreationMaxInvite.value;
+  }
+
+  /// Picks [option] as the way to reach [person], or nobody if null.
+  void pickOption(PickablePerson person, Object? option) {
+    setState(() {
+      selectedUsers.removeWhere(person.matrixUsers.contains);
+      selectedContacts.removeWhere((c) => person.contacts.any(c.isSamePerson));
+      if (option is NetworkHit) selectedContacts.add(option);
+      if (option is Profile) selectedUsers.add(option);
+    });
+  }
 
   /// shortcut: the page builds every row, so thousands of contacts would
   /// freeze it; make the list lazy if people miss scrolling through them all.

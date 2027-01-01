@@ -7,12 +7,14 @@ import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/new_group/new_group.dart';
+import 'package:fluffychat/pages/new_group/pickable_person.dart';
+import 'package:fluffychat/pages/new_private_chat/network_search.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/layouts/max_width_body.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:matrix/matrix.dart' show CreateRoomPreset;
+import 'package:matrix/matrix.dart' show CreateRoomPreset, Profile;
 
 class NewGroupView extends StatelessWidget {
   final NewGroupController controller;
@@ -26,6 +28,9 @@ class NewGroupView extends StatelessWidget {
     final avatar = controller.avatar;
     final space = controller.space;
     final network = controller.groupNetwork;
+    final people = controller.shownPeople;
+    final listedPeople = people.take(NewGroupController.maxShownContacts);
+    final usersWithContact = listedPeople.expand((p) => p.matrixUsers).toSet();
     final filter = controller.searchController.text.trim().toLowerCase();
     final radioScaleFactor =
         {
@@ -268,36 +273,13 @@ class NewGroupView extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
               ),
-            for (final contact in controller.shownContacts.take(
-              NewGroupController.maxShownContacts,
-            ))
-              CheckboxListTile.adaptive(
-                checkboxShape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(90),
-                ),
-                checkboxScaleFactor: radioScaleFactor,
-                controlAffinity: ListTileControlAffinity.trailing,
-                secondary: Avatar(
-                  name: contact.name,
-                  mxContent: contact.avatar,
-                ),
-                title: Text(contact.name, maxLines: 1, overflow: .ellipsis),
-                subtitle: Text(
-                  [
-                    contact.network.label,
-                    if (contact.userId != null) contact.detail,
-                  ].where((s) => s.isNotEmpty).join(' · '),
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                ),
-                value: controller.isContactSelected(contact),
-                onChanged:
-                    controller.loading || !controller.canPickContact(contact)
-                    ? null
-                    : (_) => controller.toggleContact(contact),
+            for (final person in listedPeople)
+              _PersonTile(
+                controller: controller,
+                person: person,
+                radioScaleFactor: radioScaleFactor,
               ),
-            if (controller.shownContacts.length >
-                NewGroupController.maxShownContacts)
+            if (people.length > NewGroupController.maxShownContacts)
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
@@ -312,10 +294,11 @@ class NewGroupView extends StatelessWidget {
               itemBuilder: (context, i) {
                 final profile = controller.foundUsers[i];
                 final isSelected = controller.selectedUsers.contains(profile);
-                if (!'${profile.displayName ?? ''}${profile.userId}'
-                    .trim()
-                    .toLowerCase()
-                    .contains(filter)) {
+                if (usersWithContact.contains(profile) ||
+                    !'${profile.displayName ?? ''}${profile.userId}'
+                        .trim()
+                        .toLowerCase()
+                        .contains(filter)) {
                   return const SizedBox.shrink();
                 }
 
@@ -359,6 +342,81 @@ class NewGroupView extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// LJ fork: one person, with a radio button per address if there are several.
+class _PersonTile extends StatelessWidget {
+  final NewGroupController controller;
+  final PickablePerson person;
+  final double radioScaleFactor;
+
+  const _PersonTile({
+    required this.controller,
+    required this.person,
+    required this.radioScaleFactor,
+  });
+
+  static String _describe(Object option) => switch (option) {
+    NetworkHit(:final network, :final detail, :final userId) => [
+      network.label,
+      if (userId != null) detail,
+    ].where((s) => s.isNotEmpty).join(' · '),
+    Profile(:final userId) => 'Matrix · $userId',
+    _ => '',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final options = person.options;
+    final picked = controller.pickedOption(person);
+    bool enabled(Object option) =>
+        !controller.loading && controller.canPickOption(person, option);
+    final avatar = Avatar(name: person.name, mxContent: person.avatar);
+    final name = Text(person.name, maxLines: 1, overflow: .ellipsis);
+
+    if (options.length == 1) {
+      final option = options.single;
+      return CheckboxListTile.adaptive(
+        checkboxShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(90),
+        ),
+        checkboxScaleFactor: radioScaleFactor,
+        controlAffinity: ListTileControlAffinity.trailing,
+        secondary: avatar,
+        title: name,
+        subtitle: Text(_describe(option), maxLines: 1, overflow: .ellipsis),
+        value: picked != null,
+        onChanged: enabled(option)
+            ? (_) =>
+                  controller.pickOption(person, picked == null ? option : null)
+            : null,
+      );
+    }
+    return RadioGroup<Object>(
+      groupValue: picked,
+      onChanged: (option) => controller.pickOption(person, option),
+      child: Column(
+        mainAxisSize: .min,
+        children: [
+          ListTile(leading: avatar, title: name),
+          for (final option in options)
+            RadioListTile<Object>.adaptive(
+              dense: true,
+              toggleable: true,
+              contentPadding: const EdgeInsetsDirectional.only(
+                start: 80,
+                end: 24,
+              ),
+              controlAffinity: ListTileControlAffinity.trailing,
+              radioScaleFactor: radioScaleFactor,
+              enabled: enabled(option),
+              value: option,
+              title: Text(_describe(option), maxLines: 1, overflow: .ellipsis),
+            ),
+        ],
       ),
     );
   }
