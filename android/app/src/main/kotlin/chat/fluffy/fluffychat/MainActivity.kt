@@ -126,6 +126,7 @@ class MainActivity : FlutterFragmentActivity() {
             val eng = engine ?: FlutterEngine(context, emptyArray(), true, false).also {
                 LocalSms.register(context, it)
                 PhoneSms.register(context, it)
+                StayConnected.register(context, it)
                 Speaker.register(context, it)
                 Clip.register(context, it)
                 HomeWidget.register(context, it)

@@ -11,13 +11,16 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 
+import 'package:collection/collection.dart';
 import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/main.dart';
 import 'package:fluffychat/utils/notifications/fcm.dart';
+import 'package:fluffychat/utils/notifications/message_delivery.dart';
 import 'package:fluffychat/utils/notifications/notification_background_handler.dart';
 import 'package:fluffychat/utils/notifications/push_helper.dart';
+import 'package:fluffychat/utils/notifications/stay_connected.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/widgets/fluffy_chat_app.dart';
 import 'package:fluffychat/widgets/matrix.dart';
@@ -42,6 +45,9 @@ class BackgroundPush {
 
   String? get fcmToken => _fcmToken;
   void Function(String errorMsg, {Uri? link})? onFcmError;
+
+  /// LJ fork: nothing can wake this phone for new messages.
+  void Function()? onNoPushAvailable;
   L10n? l10n;
 
   Future<void> loadLocale() async {
@@ -60,6 +66,42 @@ class BackgroundPush {
   DateTime? lastReceivedPush;
 
   bool upAction = false;
+
+  /// LJ fork: a way to get messages without a push service.
+  late final stayConnected = StayConnected(
+    clients: () => clients,
+    onMessage: _notifyOf,
+  );
+
+  Future<void> _notifyOf(Event event) async {
+    final client = event.room.client;
+    var eventId = event.eventId;
+    // An invite arrives without its event ID.
+    if (event.room.membership == Membership.invite) {
+      final recent = await client.getNotifications();
+      final invite = recent.notifications.firstWhereOrNull(
+        (notification) => notification.roomId == event.room.id,
+      );
+      if (invite == null) return;
+      eventId = EventId(invite.event.eventId);
+    }
+    await pushHelper(
+      PushNotification(
+        roomId: event.room.id,
+        eventId: eventId,
+        counts: PushNotificationCounts(
+          unread: client.rooms.where((room) => room.isUnreadOrInvited).length,
+        ),
+        devices: [
+          PushNotificationDevice(data: {'client_name': client.clientName}),
+        ],
+      ),
+      clients: clients,
+      l10n: l10n,
+      activeRoomId: matrix?.activeRoomId,
+      flutterLocalNotificationsPlugin: _flutterLocalNotificationsPlugin,
+    );
+  }
 
   Future<void> _init() async {
     try {
@@ -149,11 +191,14 @@ class BackgroundPush {
   factory BackgroundPush(
     MatrixState matrix, {
     void Function(String errorMsg, {Uri? link})? onFcmError,
+    void Function()? onNoPushAvailable,
   }) {
     final instance = BackgroundPush.clientOnly(matrix.widget.clients);
     instance.matrix = matrix;
     // ignore: prefer_initializing_formals
     instance.onFcmError = onFcmError;
+    // ignore: prefer_initializing_formals
+    instance.onNoPushAvailable = onNoPushAvailable;
     return instance;
   }
 
@@ -168,10 +213,7 @@ class BackgroundPush {
       await firebase.requestPermission();
     }
     if (PlatformInfos.isAndroid && !isIntegrationTest) {
-      final androidPlugin = _flutterLocalNotificationsPlugin
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >();
+      final androidPlugin = _androidPlugin;
       androidPlugin?.requestNotificationsPermission();
       // Remove legacy per-room channels, which were never posted to:
       for (final groupId in ['directChats', 'groupChats']) {
@@ -187,13 +229,7 @@ class BackgroundPush {
         })) ??
         [];
 
-    // we need the deviceAppId to remove potential legacy pusher
-    var deviceAppId = '${AppConfig.pushNotificationsAppId}.${client.deviceID}';
-    // appId may only be up to 64 chars as per spec
-    if (deviceAppId.length > 64) {
-      deviceAppId = deviceAppId.substring(0, 64);
-    }
-    final thisAppId = deviceAppId;
+    final thisAppId = _appIdOf(client);
     if (gatewayUrl == null || token == null) {
       Logs().w('[Push] Missing required push credentials');
       return;
@@ -269,15 +305,70 @@ class BackgroundPush {
 
   static bool _wentToRoomOnStartup = false;
 
+  AndroidFlutterLocalNotificationsPlugin? get _androidPlugin =>
+      _flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation();
+
+  static String _appIdOf(Client client) {
+    final appId = '${AppConfig.pushNotificationsAppId}.${client.deviceID}';
+    // appId may only be up to 64 chars as per spec
+    return appId.length > 64 ? appId.substring(0, 64) : appId;
+  }
+
+  /// LJ fork: the user picked another way to get messages.
+  Future<void> changeDelivery(
+    MessageDelivery delivery,
+    BuildContext context,
+  ) async {
+    await delivery.choose();
+    await AppSettings.showNoGoogle.setItem(false);
+    if (!delivery.allowsUnifiedPush &&
+        AppSettings.unifiedPushRegistered.value) {
+      await UnifiedPush.unregister();
+      await _upUnregistered('default');
+    }
+    upAction = false;
+    if (delivery != MessageDelivery.stayConnected) await stayConnected.stop();
+    if (context.mounted) await setupPush(context);
+    if (delivery == MessageDelivery.stayConnected) {
+      await stayConnected.askBatteryExemption();
+    }
+  }
+
+  /// Takes this device off the server's push list, or every message would
+  /// notify twice.
+  Future<void> _removePushers() async {
+    for (final client in clients.where((client) => client.isLogged())) {
+      try {
+        for (final pusher in await client.getPushers() ?? <Pusher>[]) {
+          if (pusher.appId == _appIdOf(client)) {
+            await client.deletePusher(pusher);
+          }
+        }
+      } catch (e, s) {
+        Logs().w('[Push] Unable to remove pusher', e, s);
+      }
+    }
+  }
+
   Future<void> setupPush(BuildContext context) async {
+    final delivery = MessageDelivery.current;
+    if (delivery == MessageDelivery.stayConnected) {
+      _androidPlugin?.requestNotificationsPermission();
+      await stayConnected.start();
+      await _removePushers();
+      openRoomFromNotification();
+      return;
+    }
     if (PlatformInfos.isAndroid &&
-        (await UnifiedPush.getDistributors()).isNotEmpty &&
+        delivery.allowsUnifiedPush &&
+        (delivery == MessageDelivery.unifiedPush ||
+            (await UnifiedPush.getDistributors()).isNotEmpty) &&
         context.mounted) {
       await UnifiedPushUi(
         context: context,
         instances: ['default'],
         unifiedPushFunctions: UPFunctions(),
-        showNoDistribDialog: false,
+        showNoDistribDialog: delivery == MessageDelivery.unifiedPush,
         onNoDistribDialogDismissed: () {}, // TODO: Implement me
       ).registerAppWithDialog();
     } else {
@@ -333,14 +424,13 @@ class BackgroundPush {
     await loadLocale();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (PlatformInfos.isAndroid) {
-        onFcmError?.call(
-          l10n!.noGoogleServicesWarning,
-          link: Uri.parse(AppConfig.enablePushTutorial),
-        );
+        onNoPushAvailable?.call();
         return;
       }
       onFcmError?.call(l10n!.oopsPushError);
     });
+    // Without this, a screen that stands still never gets to the callback.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> setupFirebase(Client client) async {
@@ -380,6 +470,7 @@ class BackgroundPush {
   }
 
   Future<void> _newUpEndpoint(PushEndpoint newPushEndpoint, String i) async {
+    if (!MessageDelivery.current.allowsUnifiedPush) return;
     final newEndpoint = newPushEndpoint.url;
     upAction = true;
     if (newEndpoint.isEmpty) {

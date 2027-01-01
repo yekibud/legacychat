@@ -20,7 +20,9 @@ for Android notifications, which stores nothing.
   (`push.mylegacy.tech`, a Cloudflare Worker), which passes it to Google, which
   wakes your phone. A wake-up holds only IDs (message, chat, device) and your
   unread count, never message text, names or contacts; the app then fetches
-  the message from your homeserver itself. The relay keeps no record.
+  the message from your homeserver itself. The relay keeps no record. With
+  **Stay connected** (Settings → Notifications) neither is used: the app talks
+  only to your homeserver.
 - **Update check:** once a day the app asks GitHub for the latest LegacyChat
   release (also when you tap Settings → Check for updates).
 - **Maps:** location messages load map tiles from OpenStreetMap.

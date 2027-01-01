@@ -7,7 +7,6 @@ package chat.fluffy.fluffychat
 // default texting app: it reads Android's shared message store.
 
 import android.app.Activity
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,7 +16,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.database.ContentObserver
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -176,21 +174,7 @@ class PhoneSmsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("phonesms", "Texts sync", NotificationManager.IMPORTANCE_MIN))
-        val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
-        val n: Notification = NotificationCompat.Builder(this, "phonesms")
-            .setSmallIcon(R.drawable.notifications_icon)
-            .setContentTitle("Texts sync to LegacyChat")
-            .setContentText("Your texts show up in LegacyChat on all your devices")
-            .setOngoing(true)
-            .setContentIntent(open)
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(41, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
-        } else {
-            startForeground(41, n)
-        }
+        AlwaysOnNotification.show(this)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(deliveryReceiver, IntentFilter(DELIVERED), RECEIVER_NOT_EXPORTED)
         else registerReceiver(deliveryReceiver, IntentFilter(DELIVERED))
         val t = HandlerThread("phonesms-upload").apply { start() }
@@ -208,6 +192,7 @@ class PhoneSmsService : Service() {
         poller?.interrupt()
         worker.looper.quitSafely()
         super.onDestroy()
+        Handler(mainLooper).post { AlwaysOnNotification.update(applicationContext) }
     }
 
     private val prefs get() = PhoneSms.prefs(this)

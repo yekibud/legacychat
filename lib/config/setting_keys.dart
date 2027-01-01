@@ -25,6 +25,8 @@ enum AppSettings<T> {
   audioRecordingBitRate<int>('audioRecordingBitRate', 64000),
   audioRecordingSamplingRate<int>('audioRecordingSamplingRate', 48000),
   showNoGoogle<bool>('chat.fluffy.show_no_google', false),
+  // LJ fork: how messages reach this phone, see message_delivery.dart.
+  messageDelivery<String>('io.github.ljlongwing.message_delivery', 'automatic'),
   unifiedPushRegistered<bool>('chat.fluffy.unifiedpush.registered', false),
   unifiedPushEndpoint<String>('chat.fluffy.unifiedpush.endpoint', ''),
   pushNotificationsGatewayUrl<String>(

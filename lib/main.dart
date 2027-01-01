@@ -13,6 +13,7 @@ import 'package:fluffychat/utils/client_manager.dart';
 import 'package:fluffychat/utils/error_reporter.dart';
 import 'package:fluffychat/utils/notifications/background_push.dart';
 import 'package:fluffychat/utils/notifications/notification_background_handler.dart';
+import 'package:fluffychat/utils/notifications/stay_connected.dart';
 import 'package:fluffychat/utils/open_log.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/utils/start_push_foreground_service.dart';
@@ -105,7 +106,13 @@ void main(List<String> args) => runZonedGuarded(() async {
 
     // In the background fetch mode we do not want to waste ressources with
     // starting the Flutter engine but process incoming push notifications.
-    BackgroundPush.clientOnly(clients);
+    final backgroundPush = BackgroundPush.clientOnly(clients);
+    if (StayConnected.isChosen) {
+      await backgroundPush.stayConnected.start();
+      backgroundPush.stayConnected.offScreen();
+      // That service keeps running; this one may only for a short time.
+      await ForegroundServices.stopService('background_push');
+    }
     // To start the flutter engine afterwards we add an custom observer.
     WidgetsBinding.instance.addObserver(AppStarter(clients, store));
     Logs().i(
@@ -191,6 +198,7 @@ class AppStarter with WidgetsBindingObserver {
       '${AppSettings.applicationName.value} switches from the detached background-fetch mode to ${state.name} mode. Rendering GUI...',
     );
     // Switching to foreground mode needs to reenable send online sync presence.
+    BackgroundPush.clientOnly(clients).stayConnected.onScreen();
     for (final client in clients) {
       client.backgroundSync = true;
       client.syncPresence = PresenceType.online;

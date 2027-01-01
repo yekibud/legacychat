@@ -296,6 +296,15 @@ straight from the phone. Their notifications clear once you read the chat
 ## Notifications
 
 - Android push works without installing anything else *(2026.12.1)*.
+- **How messages arrive** (Android, Settings → Notifications):
+  - **Automatic**: through a UnifiedPush app such as ntfy if you have one, else Google push.
+    If neither works, LegacyChat offers to stay connected.
+  - **Google push** uses the least battery.
+  - **UnifiedPush** goes through an app you choose.
+  - **Stay connected** gets messages straight from your server, without Google or another
+    app. It uses more battery, and a notification stays visible while it is on. With
+    **Texts** sync on, both share that one. If messages come late, let LegacyChat run
+    without battery restrictions in Android's settings.
 - "New message in LegacyChat" instead of the text means the message's key hadn't reached
   the phone yet; the alert now waits up to 4 seconds for it *(2026.12.29)*.
 - A picture or file sent with a message shows that message in the alert, not just
