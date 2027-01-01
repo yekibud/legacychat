@@ -55,6 +55,21 @@ void main() {
         return json({
           'contacts': [
             for (var i = 100; i < 220; i++) {'id': 'id$i', 'name': 'Friend $i'},
+            for (final id in ['+15550100', 'yara@example.com'])
+              {
+                'id': id,
+                'name': 'Yara',
+                'identifiers': [id],
+              },
+          ],
+        });
+      }
+      if (path.endsWith('/user_directory/search')) {
+        return json({
+          'limited': false,
+          'results': [
+            {'user_id': '@yara:example.com', 'display_name': 'Yara'},
+            {'user_id': '@stranger:example.com', 'display_name': 'Yara'},
           ],
         });
       }
@@ -138,5 +153,66 @@ void main() {
       FluffyChatApp.router.routeInformationProvider.value.uri.path,
       '/rooms/$id',
     );
+  });
+
+  testWidgets('one entry for a person, with a choice of addresses', (
+    tester,
+  ) async {
+    const room = '!726s6s6q:example.com';
+    client.accountData['m.direct'] = BasicEvent(
+      type: 'm.direct',
+      content: {
+        '@yara:example.com': [room],
+      },
+    );
+    await open(tester, const NewGroup());
+    // Her contact is past the last one listed, her Matrix account is not.
+    expect(find.byType(RadioListTile<Object>), findsNothing);
+    expect(find.text('@yara:example.com'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, 'yara');
+    await settle(tester);
+
+    // The contact, and the stranger of the same name on their own.
+    expect(find.text('Yara'), findsNWidgets(2));
+    expect(find.byType(RadioListTile<Object>), findsNWidgets(3));
+    expect(
+      find.ancestor(
+        of: find.text('@stranger:example.com'),
+        matching: find.byType(CheckboxListTile),
+      ),
+      findsOneWidget,
+    );
+
+    final page = tester.state<NewGroupController>(find.byType(NewGroup));
+    List<String> contacts() => [for (final c in page.selectedContacts) c.id];
+    List<String> users() => [for (final u in page.selectedUsers) u.userId];
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await settle(tester);
+    }
+
+    await tap('Signal · +15550100');
+    expect(contacts(), ['+15550100']);
+    await tap('Signal · yara@example.com');
+    expect(contacts(), ['yara@example.com']);
+    await tap('Matrix · @yara:example.com');
+    expect(
+      [contacts(), users()],
+      [
+        isEmpty,
+        ['@yara:example.com'],
+      ],
+    );
+    await tap('Signal · yara@example.com');
+    expect(
+      [contacts(), users()],
+      [
+        ['yara@example.com'],
+        isEmpty,
+      ],
+    );
+    await tap('Signal · yara@example.com');
+    expect([contacts(), users()], [isEmpty, isEmpty]);
   });
 }

@@ -136,7 +136,7 @@ class ChatNetwork {
       hits.addAll(
         contacts
             .where((c) => matches(c, q))
-            .map((c) => NetworkHit.fromJson(this, c)),
+            .map((c) => NetworkHit.fromJson(this, c, inContactList: true)),
       );
       hits.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     } else if (q.isNotEmpty && !_noSearch) {
@@ -202,6 +202,9 @@ class NetworkHit {
   /// The network's own ID for this person; unknown for a typed number.
   final String? userId;
 
+  /// From the user's own contact list there, not a search of the network.
+  final bool inContactList;
+
   NetworkHit(
     this.network, {
     required this.name,
@@ -210,6 +213,7 @@ class NetworkHit {
     this.avatar,
     this.dmRoomId,
     this.userId,
+    this.inContactList = false,
   });
 
   /// A person already in a bridged chat, from their Matrix account there:
@@ -251,7 +255,11 @@ class NetworkHit {
           ))['id']
           as String;
 
-  factory NetworkHit.fromJson(ChatNetwork n, Map<String, dynamic> c) {
+  factory NetworkHit.fromJson(
+    ChatNetwork n,
+    Map<String, dynamic> c, {
+    bool inContactList = false,
+  }) {
     final ids = (c['identifiers'] as List? ?? const []).map((i) => '$i');
     // tel:+1720… → +1720…; other schemes (username:x) keep the value.
     final shown = ids.map((i) => i.contains(':') ? i.split(':').last : i);
@@ -264,6 +272,7 @@ class NetworkHit {
       avatar: Uri.tryParse(c['avatar_url'] as String? ?? ''),
       dmRoomId: c['dm_room_mxid'] as String?,
       userId: c['id'] as String?,
+      inContactList: inContactList,
     );
   }
 
