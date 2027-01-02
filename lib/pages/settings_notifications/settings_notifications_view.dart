@@ -8,6 +8,7 @@ import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/settings_notifications/push_rule_extensions.dart';
 import 'package:fluffychat/utils/notifications/background_push.dart';
+import 'package:fluffychat/utils/notifications/message_delivery.dart';
 import 'package:fluffychat/utils/notifications/push_helper.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/utils/quick_reply_popup.dart';
@@ -86,6 +87,18 @@ class SettingsNotificationsView extends StatelessWidget {
                         'Off: this device stays silent. Your other devices still notify.',
                     setting: AppSettings.deviceNotifications,
                   ),
+                  if (PlatformInfos.isAndroid && pushService != null)
+                    ValueListenableBuilder(
+                      valueListenable: MessageDelivery.changed,
+                      builder: (context, _, _) => ListTile(
+                        title: const Text('How messages arrive'),
+                        subtitle: Text(
+                          '${MessageDelivery.current.title}. '
+                          '${MessageDelivery.current.description}',
+                        ),
+                        onTap: controller.chooseDelivery,
+                      ),
+                    ),
                   Builder(
                     builder: (context) {
                       final from = AppSettings.quietHoursFrom.value;
@@ -318,7 +331,9 @@ class SettingsNotificationsView extends StatelessWidget {
                       builder: (context, snapshot) {
                         final distributors = snapshot.data;
                         if (distributors == null || distributors.isEmpty) {
-                          if (pushService?.firebaseEnabled == true &&
+                          if (MessageDelivery.current !=
+                                  MessageDelivery.stayConnected &&
+                              pushService?.firebaseEnabled == true &&
                               pushService?.fcmToken == null) {
                             return ListTile(
                               title: Text(

@@ -27,6 +27,7 @@ Found a problem or have an idea? Use **Settings → Report a problem or idea** *
 - [Texts (SMS) on Android](#texts-sms-on-android)
 - [Notifications](#notifications)
 - [Settings, page by page](#settings-page-by-page)
+- [Linux](#linux)
 - [Windows](#windows)
 - [Troubleshooting](#troubleshooting)
 
@@ -296,6 +297,15 @@ straight from the phone. Their notifications clear once you read the chat
 ## Notifications
 
 - Android push works without installing anything else *(2026.12.1)*.
+- **How messages arrive** (Android, Settings → Notifications):
+  - **Automatic**: through a UnifiedPush app such as ntfy if you have one, else Google push.
+    If neither works, LegacyChat offers to stay connected.
+  - **Google push** uses the least battery.
+  - **UnifiedPush** goes through an app you choose.
+  - **Stay connected** gets messages straight from your server, without Google or another
+    app. It uses more battery, and a notification stays visible while it is on. With
+    **Texts** sync on, both share that one. If messages come late, let LegacyChat run
+    without battery restrictions in Android's settings.
 - "New message in LegacyChat" instead of the text means the message's key hadn't reached
   the phone yet; the alert now waits up to 4 seconds for it *(2026.12.29)*.
 - A picture or file sent with a message shows that message in the alert, not just
@@ -442,6 +452,14 @@ recovery key somewhere safe.
 **Clear cache and resync**: fixes stale chat previews on this device. You stay signed in.
 
 **Check for updates** *(2026.12.1)*: the app also tells you when a new version is out.
+
+## Linux
+
+- Closing the window keeps LegacyChat running, so you still get notifications. Start it
+  again, or click a notification, to bring the window back. Desktops with a tray also show
+  an icon there. Quit with Ctrl+Q.
+- Settings → Chat → **Keep running when closed**, **Start at sign-in** and **Start without a
+  window**.
 
 ## Windows
 

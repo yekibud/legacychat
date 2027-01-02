@@ -15,13 +15,17 @@ import 'package:fluffychat/utils/chat_reminders.dart';
 import 'package:fluffychat/utils/client_manager.dart';
 import 'package:fluffychat/utils/failed_sends.dart';
 import 'package:fluffychat/utils/init_with_restore.dart';
+import 'package:fluffychat/utils/linux_background.dart'
+    if (dart.library.js_interop) 'package:fluffychat/utils/web_stubs.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_file_extension.dart';
 import 'package:fluffychat/utils/mcp_server.dart';
 import 'package:fluffychat/utils/notifications/background_push.dart';
 import 'package:fluffychat/utils/notifications/cancel_notifications_on_sync.dart';
+import 'package:fluffychat/utils/notifications/message_delivery.dart';
 import 'package:fluffychat/utils/notifications/notification_background_handler.dart';
 import 'package:fluffychat/utils/notifications/push_helper.dart';
 import 'package:fluffychat/utils/notifications/show_local_notification.dart';
+import 'package:fluffychat/utils/notifications/stay_connected.dart';
 import 'package:fluffychat/utils/outbox.dart';
 import 'package:fluffychat/utils/phone_chat_sync.dart';
 import 'package:fluffychat/utils/phone_sms_bridge.dart';
@@ -305,6 +309,9 @@ class MatrixState extends State<Matrix> {
         .where((state) => state == LoginState.loggedOut)
         .listen((_) {
           final loggedInWithMultipleClients = widget.clients.length > 1;
+          if (!loggedInWithMultipleClients && StayConnected.isChosen) {
+            backgroundPush?.stayConnected.stop();
+          }
 
           _cancelSubs(c.clientName);
           widget.clients.remove(c);
@@ -414,6 +421,33 @@ class MatrixState extends State<Matrix> {
             await AppSettings.showNoGoogle.setItem(true);
           }
         },
+        onNoPushAvailable: () async {
+          final context =
+              FluffyChatApp.router.routerDelegate.navigatorKey.currentContext ??
+              this.context;
+          if (!context.mounted) return;
+          final result = await showOkCancelAlertDialog(
+            context: context,
+            title: 'Stay connected for notifications?',
+            message:
+                "Google push doesn't work in this app or on this phone. "
+                'LegacyChat can stay connected to your server instead. That '
+                'uses more battery, and a notification stays visible.\n\n'
+                'You can also install ntfy, or change this later in Settings → '
+                'Notifications.',
+            okLabel: 'Stay connected',
+            cancelLabel: L10n.of(context).doNotShowAgain,
+          );
+          if (result == OkCancelResult.ok && context.mounted) {
+            await backgroundPush?.changeDelivery(
+              MessageDelivery.stayConnected,
+              context,
+            );
+          }
+          if (result == OkCancelResult.cancel) {
+            await AppSettings.showNoGoogle.setItem(true);
+          }
+        },
       );
     }
     if (backgroundPush == null) {
@@ -452,6 +486,7 @@ class MatrixState extends State<Matrix> {
           if (response.notificationResponseType ==
               NotificationResponseType.selectedNotification) {
             raiseAppWindow();
+            if (PlatformInfos.isLinux) LinuxBackground.show();
           }
           notificationTap(
             response,
@@ -496,7 +531,9 @@ class MatrixState extends State<Matrix> {
     // LJ fork: optionally keep syncing in the background, so the screen is
     // current on opening. Android may freeze the app meanwhile, leaving a
     // dead request: after a real absence, start a fresh sync on resume.
-    final keep = AppSettings.syncInBackground.value;
+    final staysConnected = StayConnected.isChosen;
+    final keep = AppSettings.syncInBackground.value || staysConnected;
+    if (staysConnected && foreground) backgroundPush?.stayConnected.onScreen();
     if (state == AppLifecycleState.paused) _pausedAt ??= DateTime.now();
     final restart =
         foreground &&
@@ -512,11 +549,15 @@ class MatrixState extends State<Matrix> {
         if (restart) {
           client.abortSync().then((_) => client.backgroundSync = true);
         } else {
-          client.backgroundSync = foreground || keep;
+          final waits = backgroundPush?.stayConnected.isWaiting ?? false;
+          client.backgroundSync = foreground || (keep && !waits);
         }
         client.requestHistoryOnLimitedTimeline = !foreground;
         Logs().v('Set background sync to', foreground || keep);
       }
+    }
+    if (staysConnected && state == AppLifecycleState.paused) {
+      backgroundPush?.stayConnected.offScreen();
     }
   }
 

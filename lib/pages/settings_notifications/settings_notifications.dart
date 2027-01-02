@@ -18,6 +18,7 @@ import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../utils/notifications/message_delivery.dart';
 import '../../widgets/matrix.dart';
 import 'settings_notifications_view.dart';
 
@@ -64,6 +65,41 @@ class SettingsNotificationsController extends State<SettingsNotifications> {
   }
 
   Future<List<Pusher>?>? pusherFuture;
+
+  /// LJ fork: how messages reach this phone (message_delivery.dart).
+  Future<void> chooseDelivery() async {
+    final now = MessageDelivery.current;
+    final chosen = await showDialog<MessageDelivery>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('How messages arrive'),
+        children: [
+          RadioGroup<MessageDelivery>(
+            groupValue: now,
+            onChanged: (delivery) => Navigator.of(context).pop(delivery),
+            child: Column(
+              mainAxisSize: .min,
+              children: [
+                for (final delivery in MessageDelivery.values)
+                  RadioListTile(
+                    value: delivery,
+                    title: Text(delivery.title),
+                    subtitle: Text(delivery.description),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || chosen == now || !mounted) return;
+    // No loading dialog: it would cover the questions this can ask.
+    final change = Matrix.of(
+      context,
+    ).backgroundPush?.changeDelivery(chosen, context);
+    await change;
+    if (mounted) setState(() => pusherFuture = null);
+  }
 
   Future<void> togglePushRule(PushRuleKind kind, PushRule pushRule) async {
     setState(() {

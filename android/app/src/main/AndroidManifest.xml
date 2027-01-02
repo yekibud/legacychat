@@ -237,6 +237,15 @@
         <service android:name=".SpeakService"
             android:foregroundServiceType="remoteMessaging"
             android:exported="false" />
+        <service android:name=".StayConnectedService"
+            android:foregroundServiceType="remoteMessaging"
+            android:exported="false" />
+        <receiver android:name=".StayConnectedBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".PhoneSmsBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

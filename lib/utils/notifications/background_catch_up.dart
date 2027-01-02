@@ -1,4 +1,5 @@
 import 'package:fluffychat/config/setting_keys.dart';
+import 'package:fluffychat/utils/notifications/stay_connected.dart';
 import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart';
 
@@ -13,6 +14,8 @@ bool _again = false;
 /// for a moment: call this on every push.
 Future<void> catchUpInBackground(List<Client> clients) async {
   if (!AppSettings.syncInBackground.value || _onScreen) return;
+  // Already up to date, and this would cut off the waiting request.
+  if (StayConnected.isChosen) return;
   // Pushes come in bursts: one more round afterwards covers them all.
   _again = true;
   if (_running) return;

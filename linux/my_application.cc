@@ -10,13 +10,62 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // LJ fork: keeps running without its window (lib/utils/linux_background.dart).
+  GtkWindow* window;
+  FlMethodChannel* window_channel;
+  gboolean keep_running;
+  gboolean start_hidden;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// LJ fork: the close button only hides the window, if Dart has said so.
+static gboolean on_window_close(GtkWidget* window, GdkEvent* event, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->keep_running) return FALSE;
+  gtk_widget_hide(window);
+  fl_method_channel_invoke_method(self->window_channel, "hidden", nullptr, nullptr, nullptr, nullptr);
+  return TRUE;
+}
+
+static void on_window_destroyed(GtkWidget* window, gpointer user_data) {
+  MY_APPLICATION(user_data)->window = nullptr;
+}
+
+static void quit(MyApplication* self) {
+  if (self->window != nullptr) gtk_widget_destroy(GTK_WIDGET(self->window));
+}
+
+static void on_quit_action(GSimpleAction* action, GVariant* parameter, gpointer user_data) {
+  quit(MY_APPLICATION(user_data));
+}
+
+static void on_window_call(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(call);
+  if (g_strcmp0(method, "setKeepRunning") == 0) {
+    self->keep_running = fl_value_get_bool(fl_method_call_get_args(call));
+  } else if (g_strcmp0(method, "show") == 0) {
+    if (self->window != nullptr) gtk_window_present(self->window);
+  } else if (g_strcmp0(method, "quit") == 0) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    quit(self);
+    return;
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  fl_method_call_respond_success(call, nullptr, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  // LJ fork: started again while running: bring back the window.
+  if (self->window != nullptr) {
+    gtk_window_present(self->window);
+    return;
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -70,8 +119,23 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
-  gtk_widget_show(GTK_WIDGET(window));
+  // LJ fork: see on_window_close.
+  self->window = window;
+  g_signal_connect(window, "delete-event", G_CALLBACK(on_window_close), self);
+  g_signal_connect(window, "destroy", G_CALLBACK(on_window_destroyed), self);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "io.github.ljlongwing.legacychat/window", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel, on_window_call, self, nullptr);
+
   gtk_widget_show(GTK_WIDGET(view));
+  if (self->start_hidden) {
+    // Runs the app without showing it.
+    gtk_widget_realize(GTK_WIDGET(view));
+  } else {
+    gtk_widget_show(GTK_WIDGET(window));
+  }
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -80,6 +144,7 @@ static gboolean my_application_local_command_line(GApplication* application, gch
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->start_hidden = g_strv_contains(*arguments, "--hidden");
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -88,7 +153,10 @@ static gboolean my_application_local_command_line(GApplication* application, gch
      return TRUE;
   }
 
-  g_application_activate(application);
+  // Already running, and this is only the start at sign-in: nothing to show.
+  if (!(self->start_hidden && g_application_get_is_remote(application))) {
+    g_application_activate(application);
+  }
   *exit_status = 0;
 
   return TRUE;
@@ -101,6 +169,13 @@ static void my_application_startup(GApplication* application) {
   // Perform any actions required at application startup.
 
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+
+  // LJ fork: closing may only hide the window, so there is a key to quit.
+  g_autoptr(GSimpleAction) quit_action = g_simple_action_new("quit", nullptr);
+  g_signal_connect(quit_action, "activate", G_CALLBACK(on_quit_action), application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(quit_action));
+  const gchar* quit_keys[] = {"<Primary>q", nullptr};
+  gtk_application_set_accels_for_action(GTK_APPLICATION(application), "app.quit", quit_keys);
 }
 
 // Implements GApplication::shutdown.
@@ -116,6 +191,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -132,6 +208,5 @@ static void my_application_init(MyApplication* self) {}
 MyApplication* my_application_new() {
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_NON_UNIQUE,
                                      nullptr));
 }
