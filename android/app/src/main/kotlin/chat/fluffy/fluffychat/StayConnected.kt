@@ -31,8 +31,11 @@ import io.flutter.plugin.common.MethodChannel
 object AlwaysOnNotification {
     private const val ID = 41
     private const val CHANNEL = "phonesms"
+    // Running, not just switched on: Android can stop a service by itself.
+    private val running = mutableSetOf<Service>()
 
     fun show(service: Service) {
+        running.add(service)
         val n = build(service)
         if (Build.VERSION.SDK_INT >= 34) {
             service.startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
@@ -41,15 +44,17 @@ object AlwaysOnNotification {
         }
     }
 
-    /** One of the services stopped: the text may have to change. */
-    fun update(context: Context) {
-        val running = PhoneSms.prefs(context).getBoolean("enabled", false) || StayConnected.isEnabled(context)
-        if (running) context.getSystemService(NotificationManager::class.java).notify(ID, build(context))
+    /** The text has to change if another service goes on without this one. */
+    fun stopped(service: Service) {
+        running.remove(service)
+        running.firstOrNull()?.let {
+            it.getSystemService(NotificationManager::class.java).notify(ID, build(it))
+        }
     }
 
     private fun build(context: Context): Notification {
-        val texts = PhoneSms.prefs(context).getBoolean("enabled", false)
-        val connected = StayConnected.isEnabled(context)
+        val texts = running.any { it is PhoneSmsService }
+        val connected = running.any { it is StayConnectedService }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Running in the background", NotificationManager.IMPORTANCE_MIN))
         val open = PendingIntent.getActivity(context, 0,
@@ -186,7 +191,7 @@ class StayConnectedService : Service() {
         getSystemService(AlarmManager::class.java).cancel(checkIntent())
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
         super.onDestroy()
-        main.post { AlwaysOnNotification.update(applicationContext) }
+        AlwaysOnNotification.stopped(this)
     }
 
     /** Timers in the app stand still while the phone sleeps, so a connection

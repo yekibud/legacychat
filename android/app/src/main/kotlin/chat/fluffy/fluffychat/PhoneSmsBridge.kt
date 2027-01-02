@@ -192,7 +192,7 @@ class PhoneSmsService : Service() {
         poller?.interrupt()
         worker.looper.quitSafely()
         super.onDestroy()
-        Handler(mainLooper).post { AlwaysOnNotification.update(applicationContext) }
+        AlwaysOnNotification.stopped(this)
     }
 
     private val prefs get() = PhoneSms.prefs(this)
