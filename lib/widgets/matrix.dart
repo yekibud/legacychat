@@ -15,6 +15,8 @@ import 'package:fluffychat/utils/chat_reminders.dart';
 import 'package:fluffychat/utils/client_manager.dart';
 import 'package:fluffychat/utils/failed_sends.dart';
 import 'package:fluffychat/utils/init_with_restore.dart';
+import 'package:fluffychat/utils/linux_background.dart'
+    if (dart.library.js_interop) 'package:fluffychat/utils/web_stubs.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_file_extension.dart';
 import 'package:fluffychat/utils/mcp_server.dart';
 import 'package:fluffychat/utils/notifications/background_push.dart';
@@ -484,6 +486,7 @@ class MatrixState extends State<Matrix> {
           if (response.notificationResponseType ==
               NotificationResponseType.selectedNotification) {
             raiseAppWindow();
+            if (PlatformInfos.isLinux) LinuxBackground.show();
           }
           notificationTap(
             response,

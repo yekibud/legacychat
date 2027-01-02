@@ -27,6 +27,7 @@ Found a problem or have an idea? Use **Settings → Report a problem or idea** *
 - [Texts (SMS) on Android](#texts-sms-on-android)
 - [Notifications](#notifications)
 - [Settings, page by page](#settings-page-by-page)
+- [Linux](#linux)
 - [Windows](#windows)
 - [Troubleshooting](#troubleshooting)
 
@@ -451,6 +452,14 @@ recovery key somewhere safe.
 **Clear cache and resync**: fixes stale chat previews on this device. You stay signed in.
 
 **Check for updates** *(2026.12.1)*: the app also tells you when a new version is out.
+
+## Linux
+
+- Closing the window keeps LegacyChat running, so you still get notifications. Start it
+  again, or click a notification, to bring the window back. Desktops with a tray also show
+  an icon there. Quit with Ctrl+Q.
+- Settings → Chat → **Keep running when closed**, **Start at sign-in** and **Start without a
+  window**.
 
 ## Windows
 

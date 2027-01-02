@@ -11,6 +11,8 @@ import 'package:collection/collection.dart';
 import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/utils/client_manager.dart';
 import 'package:fluffychat/utils/error_reporter.dart';
+import 'package:fluffychat/utils/linux_background.dart'
+    if (dart.library.js_interop) 'package:fluffychat/utils/web_stubs.dart';
 import 'package:fluffychat/utils/notifications/background_push.dart';
 import 'package:fluffychat/utils/notifications/notification_background_handler.dart';
 import 'package:fluffychat/utils/notifications/stay_connected.dart';
@@ -128,6 +130,11 @@ void main(List<String> args) => runZonedGuarded(() async {
   } catch (e) {
     Logs().w('Unable to refresh Start with Windows entry', e);
   }
+  unawaited(
+    LinuxBackground.start().catchError(
+      (e, s) => Logs().w('Unable to keep running in the background', e, s),
+    ),
+  );
 
   // Started in foreground mode.
   Logs().i(

@@ -20,6 +20,9 @@ import 'package:fluffychat/widgets/fluffy_chat_app.dart';
 import 'package:fluffychat/widgets/incoming_call_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+// The plugin takes these hints, but doesn't export them.
+// ignore: depend_on_referenced_packages, implementation_imports
+import 'package:flutter_local_notifications_linux/src/model/hint.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 import 'package:universal_html/html.dart' as html;
@@ -27,6 +30,14 @@ import 'package:universal_html/html.dart' as html;
 final html.AudioElement _audioPlayer = html.AudioElement()
   ..src = 'assets/assets/sounds/notification.mp3'
   ..load();
+
+/// Without its window, the desktop can't tell which app a notification is from.
+final linuxAppHints = [
+  LinuxNotificationCustomHint(
+    name: 'desktop-entry',
+    value: LinuxHintStringValue('io.github.ljlongwing.legacychat'),
+  ),
+];
 
 Future<void> showLocalNotification(
   Event event, {
@@ -128,6 +139,7 @@ Future<void> showLocalNotification(
       linux: LinuxNotificationDetails(
         sound: ThemeLinuxSound('message-new-instant'),
         category: LinuxNotificationCategory.imReceived,
+        customHints: linuxAppHints,
         icon: desktopAvatarPath == null
             ? null
             : FilePathLinuxIcon(desktopAvatarPath),

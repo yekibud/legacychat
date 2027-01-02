@@ -83,6 +83,12 @@ enum AppSettings<T> {
   trustBridgeBots<bool>('io.github.ljlongwing.trust_bridge_bots', true),
   incognito<bool>('io.github.ljlongwing.incognito', false),
   networkSounds<String>('io.github.ljlongwing.network_sounds', '{}'),
+  // LJ fork: Linux, see linux_background.dart.
+  keepRunning<bool>('io.github.ljlongwing.keep_running', true),
+  keepRunningExplained<bool>(
+    'io.github.ljlongwing.keep_running_explained',
+    false,
+  ),
   mcpServer<bool>('io.github.ljlongwing.mcp_server', false),
   mcpAllowSend<bool>('io.github.ljlongwing.mcp_allow_send', false),
   mcpToken<String>('io.github.ljlongwing.mcp_token', ''),

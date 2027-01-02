@@ -9,6 +9,8 @@ import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat/gif_picker.dart';
 import 'package:fluffychat/utils/adaptive_bottom_sheet.dart';
+import 'package:fluffychat/utils/linux_background.dart'
+    if (dart.library.js_interop) 'package:fluffychat/utils/web_stubs.dart';
 import 'package:fluffychat/utils/local_sms.dart';
 import 'package:fluffychat/utils/mcp_server.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
@@ -345,6 +347,67 @@ class SettingsChatView extends StatelessWidget {
                       setState(() {});
                     },
                   ),
+                ),
+              if (PlatformInfos.isLinux)
+                StatefulBuilder(
+                  builder: (context, setState) {
+                    final autostart = LinuxAutostart.enabled;
+                    final hidden = LinuxAutostart.hidden;
+                    final keepRunning = AppSettings.keepRunning.value;
+                    void apply({required bool on, required bool hide}) {
+                      try {
+                        LinuxAutostart.set(enabled: on, hidden: hide);
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Unable to change this setting: $e'),
+                          ),
+                        );
+                      }
+                      setState(() {});
+                    }
+
+                    return Column(
+                      children: [
+                        SwitchListTile.adaptive(
+                          title: const Text('Keep running when closed'),
+                          subtitle: const Text(
+                            'So you still get notifications. Starting '
+                            'LegacyChat again brings the window back.',
+                          ),
+                          value: keepRunning,
+                          onChanged: (on) async {
+                            await LinuxBackground.setKeepRunning(on);
+                            setState(() {});
+                          },
+                        ),
+                        SwitchListTile.adaptive(
+                          title: const Text('Start at sign-in'),
+                          subtitle: const Text(
+                            'Opens LegacyChat when you sign in to this computer',
+                          ),
+                          value: autostart,
+                          onChanged: (on) => apply(on: on, hide: hidden),
+                        ),
+                        SwitchListTile.adaptive(
+                          title: const Text('Start without a window'),
+                          subtitle: const Text(
+                            'At sign-in, only run in the background',
+                          ),
+                          value: autostart && hidden,
+                          onChanged: autostart
+                              ? (on) => apply(on: true, hide: on)
+                              : null,
+                        ),
+                        if (keepRunning)
+                          const ListTile(
+                            title: Text('Quit LegacyChat'),
+                            subtitle: Text('Ctrl+Q'),
+                            onTap: LinuxBackground.quit,
+                          ),
+                      ],
+                    );
+                  },
                 ),
               if (PlatformInfos.isDesktop)
                 StatefulBuilder(
